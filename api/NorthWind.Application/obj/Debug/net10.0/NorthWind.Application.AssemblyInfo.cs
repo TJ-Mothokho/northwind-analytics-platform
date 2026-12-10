@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("NorthWind.Application")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1a77c729583fb9f871cf7d7b4f28cb966f77710f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+735141d4df2e0d4f05a39eae766852a88a56a18e")]
 [assembly: System.Reflection.AssemblyProductAttribute("NorthWind.Application")]
 [assembly: System.Reflection.AssemblyTitleAttribute("NorthWind.Application")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
