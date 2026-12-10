@@ -26,6 +26,29 @@ public sealed class Repository<TEntity, TId> : IRepository<TEntity, TId>
     private const string Schema = "dbo";
     private const string ProcedurePrefix = "SP_";
 
+    private static readonly Dictionary<Type, DbType> DbTypes = new()
+    {
+        [typeof(bool)] = DbType.Boolean,
+        [typeof(byte)] = DbType.Byte,
+        [typeof(sbyte)] = DbType.SByte,
+        [typeof(short)] = DbType.Int16,
+        [typeof(ushort)] = DbType.UInt16,
+        [typeof(int)] = DbType.Int32,
+        [typeof(uint)] = DbType.UInt32,
+        [typeof(long)] = DbType.Int64,
+        [typeof(ulong)] = DbType.UInt64,
+        [typeof(float)] = DbType.Single,
+        [typeof(double)] = DbType.Double,
+        [typeof(decimal)] = DbType.Decimal,
+        [typeof(char)] = DbType.StringFixedLength,
+        [typeof(string)] = DbType.String,
+        [typeof(DateTime)] = DbType.DateTime,
+        [typeof(DateTimeOffset)] = DbType.DateTimeOffset,
+        [typeof(TimeSpan)] = DbType.Time,
+        [typeof(Guid)] = DbType.Guid,
+        [typeof(byte[])] = DbType.Binary,
+    };
+
     private static readonly Regex IdentifierRegex = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
     private readonly IDbConnectionFactory _connectionFactory;
     private readonly string _tableName;
@@ -156,8 +179,7 @@ public sealed class Repository<TEntity, TId> : IRepository<TEntity, TId>
         foreach (var property in _writableProperties)
         {
             // Passing the DbType explicitly keeps null values correctly typed (e.g. a null byte[] stays binary).
-            var dbType = SqlMapper.LookupDbType(property.PropertyType, property.Name, demand: false, out _);
-            parameters.Add(property.Name, property.GetValue(entity), dbType);
+            parameters.Add(property.Name, property.GetValue(entity), ToDbType(property.PropertyType));
         }
 
         if (includeKey)
@@ -166,6 +188,18 @@ public sealed class Repository<TEntity, TId> : IRepository<TEntity, TId>
         }
 
         return parameters;
+    }
+
+    private static DbType? ToDbType(Type propertyType)
+    {
+        var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+
+        if (type.IsEnum)
+        {
+            type = Enum.GetUnderlyingType(type);
+        }
+
+        return DbTypes.TryGetValue(type, out var dbType) ? dbType : null;
     }
 
     private PropertyInfo[] GetWritableProperties()
