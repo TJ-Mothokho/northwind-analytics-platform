@@ -1,2 +1,6 @@
 <Solution>
+  <Project Path="NorthWind.API/NorthWind.API.csproj" />
+  <Project Path="NorthWind.Application/NorthWind.Application.csproj" />
+  <Project Path="NorthWind.Domain/NorthWind.Domain.csproj" />
+  <Project Path="NorthWind.Infrastructure/NorthWind.Infrastructure.csproj" />
 </Solution>
