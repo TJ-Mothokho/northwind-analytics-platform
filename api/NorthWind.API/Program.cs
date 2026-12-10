@@ -1,3 +1,6 @@
+using NorthWind.Application;
+using NorthWind.Infrastructure;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -5,11 +8,8 @@ builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
-var northWindConnectionString = builder.Configuration.GetConnectionString("NorthWindConnection")
-    ?? throw new InvalidOperationException("Connection string 'NorthWindConnection' is not configured.");
-
-builder.Services.AddSingleton<NorthWind.Application.Interfaces.IDbConnectionFactory>(
-    new NorthWind.Infrastructure.SqlConnectionFactory(northWindConnectionString));
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
