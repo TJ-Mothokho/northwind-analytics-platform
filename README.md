@@ -40,11 +40,11 @@ Northwind (SQL Server)
 
 ## Tech stack
 
-- **Database:** Microsoft SQL Server (Developer or Express edition), SQL Server Management Studio or Azure Data Studio
+- **Database:** Microsoft SQL Server
 - **Data preparation:** Python, pandas, Jupyter notebooks
-- **Backend:** C#, ASP.NET Core Web API (Dapper or Entity Framework Core)
+- **Backend:** C#, ASP.NET Core Web API (Dapper)
 - **BI:** Power BI Desktop
-- **Custom dashboard:** front-end framework to be decided (React or Blazor)
+- **Custom dashboard:** front-end framework to be decided (React)
 - **Machine learning:** ML.NET
 - **Dev practices (planned):** unit tests, Docker Compose, GitHub Actions CI
 
