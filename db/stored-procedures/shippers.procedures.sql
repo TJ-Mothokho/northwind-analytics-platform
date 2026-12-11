@@ -2,7 +2,8 @@
 -- Shippers stored procedures
 -- Table: dbo.Shippers   Key: ShipperID (int, IDENTITY)
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetShippersById
@@ -16,7 +17,8 @@ BEGIN
         CompanyName,
         Phone
     FROM dbo.Shippers
-    WHERE ShipperID = @ShipperID;
+    WHERE ShipperID = @ShipperID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -30,6 +32,7 @@ BEGIN
         CompanyName,
         Phone
     FROM dbo.Shippers
+    WHERE IsDeleted = 0
     ORDER BY ShipperID;
 END
 GO
@@ -60,7 +63,8 @@ BEGIN
     SET
         CompanyName = @CompanyName,
         Phone = @Phone
-    WHERE ShipperID = @ShipperID;
+    WHERE ShipperID = @ShipperID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -72,8 +76,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Shippers
-    WHERE ShipperID = @ShipperID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Shippers
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE ShipperID = @ShipperID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

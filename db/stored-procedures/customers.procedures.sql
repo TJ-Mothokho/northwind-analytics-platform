@@ -4,7 +4,9 @@
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- The key parameter is NVARCHAR(50), wider than the column, so an over-long id from the route finds nothing
 -- instead of being silently truncated to a different customer id.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- SP_AddCustomers revives a soft-deleted customer that has the same id.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetCustomersById
@@ -26,7 +28,8 @@ BEGIN
         Phone,
         Fax
     FROM dbo.Customers
-    WHERE CustomerID = @CustomerID;
+    WHERE CustomerID = @CustomerID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -48,6 +51,7 @@ BEGIN
         Phone,
         Fax
     FROM dbo.Customers
+    WHERE IsDeleted = 0
     ORDER BY CustomerID;
 END
 GO
@@ -68,8 +72,30 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO dbo.Customers (CustomerID, CompanyName, ContactName, ContactTitle, Address, City, Region, PostalCode, Country, Phone, Fax)
-    VALUES (@CustomerID, @CompanyName, @ContactName, @ContactTitle, @Address, @City, @Region, @PostalCode, @Country, @Phone, @Fax);
+    -- If a soft-deleted row with this key exists, bring it back with the new values;
+    -- otherwise insert a new row (a live duplicate still fails on the primary key).
+    UPDATE dbo.Customers
+    SET
+        CompanyName = @CompanyName,
+        ContactName = @ContactName,
+        ContactTitle = @ContactTitle,
+        Address = @Address,
+        City = @City,
+        Region = @Region,
+        PostalCode = @PostalCode,
+        Country = @Country,
+        Phone = @Phone,
+        Fax = @Fax,
+        IsDeleted = 0,
+        DeletedAt = NULL
+    WHERE CustomerID = @CustomerID
+      AND IsDeleted = 1;
+
+    IF @@ROWCOUNT = 0
+    BEGIN
+        INSERT INTO dbo.Customers (CustomerID, CompanyName, ContactName, ContactTitle, Address, City, Region, PostalCode, Country, Phone, Fax)
+        VALUES (@CustomerID, @CompanyName, @ContactName, @ContactTitle, @Address, @City, @Region, @PostalCode, @Country, @Phone, @Fax);
+    END
 END
 GO
 
@@ -101,7 +127,8 @@ BEGIN
         Country = @Country,
         Phone = @Phone,
         Fax = @Fax
-    WHERE CustomerID = @CustomerID;
+    WHERE CustomerID = @CustomerID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -113,8 +140,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Customers
-    WHERE CustomerID = @CustomerID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Customers
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE CustomerID = @CustomerID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

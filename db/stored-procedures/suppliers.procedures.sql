@@ -3,7 +3,8 @@
 -- Table: dbo.Suppliers   Key: SupplierID (int, IDENTITY)
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- HomePage is ntext in classic Northwind; the parameter uses nvarchar(max).
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetSuppliersById
@@ -26,7 +27,8 @@ BEGIN
         Fax,
         HomePage
     FROM dbo.Suppliers
-    WHERE SupplierID = @SupplierID;
+    WHERE SupplierID = @SupplierID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -49,6 +51,7 @@ BEGIN
         Fax,
         HomePage
     FROM dbo.Suppliers
+    WHERE IsDeleted = 0
     ORDER BY SupplierID;
 END
 GO
@@ -106,7 +109,8 @@ BEGIN
         Phone = @Phone,
         Fax = @Fax,
         HomePage = @HomePage
-    WHERE SupplierID = @SupplierID;
+    WHERE SupplierID = @SupplierID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -118,8 +122,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Suppliers
-    WHERE SupplierID = @SupplierID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Suppliers
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE SupplierID = @SupplierID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

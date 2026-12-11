@@ -3,8 +3,10 @@
 -- Table: dbo.CustomerCustomerDemo   Key: CustomerID + CustomerTypeID (composite)
 -- Called by CustomerCustomerDemoRepository (api/NorthWind.Infrastructure/Repositories/CustomerCustomerDemoRepository.cs).
 -- Procedure names use "CustomerCustomerDemos" (with an s) because the repository calls them that.
+-- SP_AddCustomerCustomerDemos revives a soft-deleted link for the same customer and type.
 -- No service or controller uses this repository yet.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetCustomerCustomerDemosById
@@ -17,7 +19,8 @@ BEGIN
     SELECT CustomerID, RTRIM(CustomerTypeID) AS CustomerTypeID
     FROM dbo.CustomerCustomerDemo
     WHERE CustomerID = @CustomerId
-      AND CustomerTypeID = @CustomerTypeId;
+      AND CustomerTypeID = @CustomerTypeId
+      AND IsDeleted = 0;
 END
 GO
 
@@ -28,6 +31,7 @@ BEGIN
 
     SELECT CustomerID, RTRIM(CustomerTypeID) AS CustomerTypeID
     FROM dbo.CustomerCustomerDemo
+    WHERE IsDeleted = 0
     ORDER BY CustomerID, CustomerTypeID;
 END
 GO
@@ -39,8 +43,21 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO dbo.CustomerCustomerDemo (CustomerID, CustomerTypeID)
-    VALUES (@CustomerId, @CustomerTypeId);
+    -- If a soft-deleted row with this key exists, bring it back with the new values;
+    -- otherwise insert a new row (a live duplicate still fails on the primary key).
+    UPDATE dbo.CustomerCustomerDemo
+    SET
+        IsDeleted = 0,
+        DeletedAt = NULL
+    WHERE CustomerID = @CustomerId
+      AND CustomerTypeID = @CustomerTypeId
+      AND IsDeleted = 1;
+
+    IF @@ROWCOUNT = 0
+    BEGIN
+        INSERT INTO dbo.CustomerCustomerDemo (CustomerID, CustomerTypeID)
+        VALUES (@CustomerId, @CustomerTypeId);
+    END
 END
 GO
 
@@ -51,9 +68,14 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.CustomerCustomerDemo
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.CustomerCustomerDemo
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
     WHERE CustomerID = @CustomerId
-      AND CustomerTypeID = @CustomerTypeId;
+      AND CustomerTypeID = @CustomerTypeId
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

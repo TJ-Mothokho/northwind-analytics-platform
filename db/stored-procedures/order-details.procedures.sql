@@ -3,7 +3,9 @@
 -- Table: dbo.[Order Details] (classic Northwind name, with a space)   Key: OrderID + ProductID (composite)
 -- Called by OrderDetailRepository (api/NorthWind.Infrastructure/Repositories/OrderDetailRepository.cs).
 -- Procedure names use "OrderDetails" (no space) as the repository expects.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- SP_AddOrderDetails revives a soft-deleted line for the same order and product.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetOrderDetailsById
@@ -16,7 +18,8 @@ BEGIN
     SELECT OrderID, ProductID, UnitPrice, Quantity, Discount
     FROM dbo.[Order Details]
     WHERE OrderID = @OrderId
-      AND ProductID = @ProductId;
+      AND ProductID = @ProductId
+      AND IsDeleted = 0;
 END
 GO
 
@@ -27,6 +30,7 @@ BEGIN
 
     SELECT OrderID, ProductID, UnitPrice, Quantity, Discount
     FROM dbo.[Order Details]
+    WHERE IsDeleted = 0
     ORDER BY OrderID, ProductID;
 END
 GO
@@ -40,6 +44,7 @@ BEGIN
     SELECT OrderID, ProductID, UnitPrice, Quantity, Discount
     FROM dbo.[Order Details]
     WHERE OrderID = @OrderId
+      AND IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -53,6 +58,7 @@ BEGIN
     SELECT OrderID, ProductID, UnitPrice, Quantity, Discount
     FROM dbo.[Order Details]
     WHERE ProductID = @ProductId
+      AND IsDeleted = 0
     ORDER BY OrderID;
 END
 GO
@@ -67,8 +73,24 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO dbo.[Order Details] (OrderID, ProductID, UnitPrice, Quantity, Discount)
-    VALUES (@OrderId, @ProductId, @UnitPrice, @Quantity, @Discount);
+    -- If a soft-deleted row with this key exists, bring it back with the new values;
+    -- otherwise insert a new row (a live duplicate still fails on the primary key).
+    UPDATE dbo.[Order Details]
+    SET
+        UnitPrice = @UnitPrice,
+        Quantity = @Quantity,
+        Discount = @Discount,
+        IsDeleted = 0,
+        DeletedAt = NULL
+    WHERE OrderID = @OrderId
+      AND ProductID = @ProductId
+      AND IsDeleted = 1;
+
+    IF @@ROWCOUNT = 0
+    BEGIN
+        INSERT INTO dbo.[Order Details] (OrderID, ProductID, UnitPrice, Quantity, Discount)
+        VALUES (@OrderId, @ProductId, @UnitPrice, @Quantity, @Discount);
+    END
 END
 GO
 
@@ -88,7 +110,8 @@ BEGIN
         Quantity = @Quantity,
         Discount = @Discount
     WHERE OrderID = @OrderId
-      AND ProductID = @ProductId;
+      AND ProductID = @ProductId
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -101,9 +124,14 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.[Order Details]
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.[Order Details]
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
     WHERE OrderID = @OrderId
-      AND ProductID = @ProductId;
+      AND ProductID = @ProductId
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

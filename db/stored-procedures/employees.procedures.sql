@@ -4,7 +4,8 @@
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- SP_GetEmployeesByManagerId is called by EmployeeRepository.GetSubordinatesAsync.
 -- Photo is image and Notes is ntext in classic Northwind; parameters use (n)varchar(max).
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetEmployeesById
@@ -33,7 +34,8 @@ BEGIN
         ReportsTo,
         PhotoPath
     FROM dbo.Employees
-    WHERE EmployeeID = @EmployeeID;
+    WHERE EmployeeID = @EmployeeID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -62,6 +64,7 @@ BEGIN
         ReportsTo,
         PhotoPath
     FROM dbo.Employees
+    WHERE IsDeleted = 0
     ORDER BY EmployeeID;
 END
 GO
@@ -137,7 +140,8 @@ BEGIN
         Notes = @Notes,
         ReportsTo = @ReportsTo,
         PhotoPath = @PhotoPath
-    WHERE EmployeeID = @EmployeeID;
+    WHERE EmployeeID = @EmployeeID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -149,8 +153,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Employees
-    WHERE EmployeeID = @EmployeeID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Employees
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE EmployeeID = @EmployeeID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -164,6 +173,8 @@ BEGIN
 
     -- Returns everyone who reports to @ManagerId, directly or indirectly (the manager is not included).
     -- The API adds the manager's own id itself (see OrderService.GetScopedEmployeeIdsAsync).
+    -- The walk goes through soft-deleted employees too, so the reports of a deleted manager stay in the
+    -- team; only deleted employees themselves are left out of the result.
     WITH Team AS
     (
         SELECT EmployeeID
@@ -198,6 +209,7 @@ BEGIN
     FROM dbo.Employees AS e
     INNER JOIN Team AS t ON t.EmployeeID = e.EmployeeID
     WHERE e.EmployeeID <> @ManagerId
+      AND e.IsDeleted = 0
     ORDER BY e.EmployeeID
     OPTION (MAXRECURSION 32);
 END

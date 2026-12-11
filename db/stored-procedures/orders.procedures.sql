@@ -5,8 +5,9 @@
 -- The By... procedures are called by OrderRepository (api/NorthWind.Infrastructure/Repositories/OrderRepository.cs).
 -- SP_GetOrdersByDateRange uses an inclusive start and an exclusive end, matching DateRangeDto.
 -- SP_GetOrdersByShipperId filters on Orders.ShipVia (the shipper foreign key).
--- SP_DeleteOrders also deletes the order lines ([Order Details]) in one transaction.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- SP_DeleteOrders also soft-deletes the order lines ([Order Details]) in one transaction.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetOrdersById
@@ -31,7 +32,8 @@ BEGIN
         ShipPostalCode,
         ShipCountry
     FROM dbo.Orders
-    WHERE OrderID = @OrderID;
+    WHERE OrderID = @OrderID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -56,6 +58,7 @@ BEGIN
         ShipPostalCode,
         ShipCountry
     FROM dbo.Orders
+    WHERE IsDeleted = 0
     ORDER BY OrderID;
 END
 GO
@@ -119,7 +122,8 @@ BEGIN
         ShipRegion = @ShipRegion,
         ShipPostalCode = @ShipPostalCode,
         ShipCountry = @ShipCountry
-    WHERE OrderID = @OrderID;
+    WHERE OrderID = @OrderID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -130,19 +134,29 @@ CREATE OR ALTER PROCEDURE dbo.SP_DeleteOrders
 AS
 BEGIN
     SET NOCOUNT ON;
+
     SET XACT_ABORT ON;
 
-    -- The API has no step that removes an order's lines first, and the foreign key would block the delete,
-    -- so the lines are removed here, in the same transaction.
+    -- Soft delete the order and its lines together (see db/migrations/001-add-soft-delete.sql).
+    DECLARE @DeletedAt DATETIME2(0) = SYSUTCDATETIME();
+
     BEGIN TRANSACTION;
 
-    DELETE FROM dbo.[Order Details]
-    WHERE OrderID = @OrderID;
-
-    DELETE FROM dbo.Orders
-    WHERE OrderID = @OrderID;
+    UPDATE dbo.Orders
+    SET
+        IsDeleted = 1,
+        DeletedAt = @DeletedAt
+    WHERE OrderID = @OrderID
+      AND IsDeleted = 0;
 
     DECLARE @RowsAffected INT = @@ROWCOUNT;
+
+    UPDATE dbo.[Order Details]
+    SET
+        IsDeleted = 1,
+        DeletedAt = @DeletedAt
+    WHERE OrderID = @OrderID
+      AND IsDeleted = 0;
 
     COMMIT TRANSACTION;
 
@@ -173,6 +187,7 @@ BEGIN
         ShipCountry
     FROM dbo.Orders
     WHERE CustomerID = @CustomerId
+      AND IsDeleted = 0
     ORDER BY OrderDate, OrderID;
 END
 GO
@@ -200,6 +215,7 @@ BEGIN
         ShipCountry
     FROM dbo.Orders
     WHERE EmployeeID = @EmployeeId
+      AND IsDeleted = 0
     ORDER BY OrderDate, OrderID;
 END
 GO
@@ -229,6 +245,7 @@ BEGIN
     FROM dbo.Orders
     WHERE OrderDate >= @StartDateInclusive
       AND OrderDate < @EndDateExclusive
+      AND IsDeleted = 0
     ORDER BY OrderDate, OrderID;
 END
 GO
@@ -256,6 +273,7 @@ BEGIN
         ShipCountry
     FROM dbo.Orders
     WHERE ShipCountry = @ShipCountry
+      AND IsDeleted = 0
     ORDER BY OrderDate, OrderID;
 END
 GO
@@ -283,6 +301,7 @@ BEGIN
         ShipCountry
     FROM dbo.Orders
     WHERE ShipVia = @ShipperId
+      AND IsDeleted = 0
     ORDER BY OrderDate, OrderID;
 END
 GO

@@ -3,7 +3,9 @@
 -- Table: dbo.Territories   Key: TerritoryID (nvarchar(20), supplied by the caller)
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- TerritoryDescription is nchar(50), so it is RTRIMmed on the way out.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- SP_AddTerritories revives a soft-deleted territory that has the same id.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetTerritoriesById
@@ -17,7 +19,8 @@ BEGIN
         RTRIM(TerritoryDescription) AS TerritoryDescription,
         RegionID AS RegionId
     FROM dbo.Territories
-    WHERE TerritoryID = @TerritoryID;
+    WHERE TerritoryID = @TerritoryID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -31,6 +34,7 @@ BEGIN
         RTRIM(TerritoryDescription) AS TerritoryDescription,
         RegionID AS RegionId
     FROM dbo.Territories
+    WHERE IsDeleted = 0
     ORDER BY TerritoryID;
 END
 GO
@@ -43,8 +47,22 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO dbo.Territories (TerritoryID, TerritoryDescription, RegionID)
-    VALUES (@TerritoryID, @TerritoryDescription, @RegionId);
+    -- If a soft-deleted row with this key exists, bring it back with the new values;
+    -- otherwise insert a new row (a live duplicate still fails on the primary key).
+    UPDATE dbo.Territories
+    SET
+        TerritoryDescription = @TerritoryDescription,
+        RegionID = @RegionId,
+        IsDeleted = 0,
+        DeletedAt = NULL
+    WHERE TerritoryID = @TerritoryID
+      AND IsDeleted = 1;
+
+    IF @@ROWCOUNT = 0
+    BEGIN
+        INSERT INTO dbo.Territories (TerritoryID, TerritoryDescription, RegionID)
+        VALUES (@TerritoryID, @TerritoryDescription, @RegionId);
+    END
 END
 GO
 
@@ -60,7 +78,8 @@ BEGIN
     SET
         TerritoryDescription = @TerritoryDescription,
         RegionID = @RegionId
-    WHERE TerritoryID = @TerritoryID;
+    WHERE TerritoryID = @TerritoryID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -72,8 +91,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Territories
-    WHERE TerritoryID = @TerritoryID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Territories
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE TerritoryID = @TerritoryID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

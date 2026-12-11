@@ -4,7 +4,8 @@
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- Description is ntext and Picture is image in classic Northwind; parameters use (n)varchar(max) because
 -- ntext/image are not allowed as procedure parameter types.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetCategoriesById
@@ -19,7 +20,8 @@ BEGIN
         Description,
         Picture
     FROM dbo.Categories
-    WHERE CategoryID = @CategoryID;
+    WHERE CategoryID = @CategoryID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -34,6 +36,7 @@ BEGIN
         Description,
         Picture
     FROM dbo.Categories
+    WHERE IsDeleted = 0
     ORDER BY CategoryID;
 END
 GO
@@ -67,7 +70,8 @@ BEGIN
         CategoryName = @CategoryName,
         Description = @Description,
         Picture = @Picture
-    WHERE CategoryID = @CategoryID;
+    WHERE CategoryID = @CategoryID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -79,8 +83,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Categories
-    WHERE CategoryID = @CategoryID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Categories
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE CategoryID = @CategoryID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

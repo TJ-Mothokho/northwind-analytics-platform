@@ -6,7 +6,8 @@
 -- (CustomerDemographic + "ID"); it maps to the CustomerTypeID column.
 -- CustomerDesc is ntext in classic Northwind; the parameter uses nvarchar(max).
 -- No controller or service uses this entity yet.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetCustomerDemographicsById
@@ -19,7 +20,8 @@ BEGIN
         RTRIM(CustomerTypeID) AS Id,
         CustomerDesc AS CustomerDescription
     FROM dbo.CustomerDemographics
-    WHERE CustomerTypeID = @CustomerDemographicID;
+    WHERE CustomerTypeID = @CustomerDemographicID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -32,6 +34,7 @@ BEGIN
         RTRIM(CustomerTypeID) AS Id,
         CustomerDesc AS CustomerDescription
     FROM dbo.CustomerDemographics
+    WHERE IsDeleted = 0
     ORDER BY CustomerTypeID;
 END
 GO
@@ -43,8 +46,21 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO dbo.CustomerDemographics (CustomerTypeID, CustomerDesc)
-    VALUES (@CustomerDemographicID, @CustomerDescription);
+    -- If a soft-deleted row with this key exists, bring it back with the new values;
+    -- otherwise insert a new row (a live duplicate still fails on the primary key).
+    UPDATE dbo.CustomerDemographics
+    SET
+        CustomerDesc = @CustomerDescription,
+        IsDeleted = 0,
+        DeletedAt = NULL
+    WHERE CustomerTypeID = @CustomerDemographicID
+      AND IsDeleted = 1;
+
+    IF @@ROWCOUNT = 0
+    BEGIN
+        INSERT INTO dbo.CustomerDemographics (CustomerTypeID, CustomerDesc)
+        VALUES (@CustomerDemographicID, @CustomerDescription);
+    END
 END
 GO
 
@@ -58,7 +74,8 @@ BEGIN
     UPDATE dbo.CustomerDemographics
     SET
         CustomerDesc = @CustomerDescription
-    WHERE CustomerTypeID = @CustomerDemographicID;
+    WHERE CustomerTypeID = @CustomerDemographicID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -70,8 +87,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.CustomerDemographics
-    WHERE CustomerTypeID = @CustomerDemographicID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.CustomerDemographics
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE CustomerTypeID = @CustomerDemographicID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END

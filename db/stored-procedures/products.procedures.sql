@@ -3,9 +3,11 @@
 -- Table: dbo.Products   Key: ProductID (int, IDENTITY)
 -- Generic procedures are called by Repository<TEntity, TId> (api/NorthWind.Infrastructure/Repository.cs).
 -- The By... procedures are called by ProductRepository (api/NorthWind.Infrastructure/Repositories/ProductRepository.cs).
+-- "Active"/"Discontinued" are the business flag Products.Discontinued, separate from soft delete.
 -- SP_GetProductsLowStock uses the same rule as AnalyticsService.GetLowStockAsync:
 -- UnitsInStock <= ReorderLevel, both present. Discontinued products are included.
--- Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
+-- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
+-- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
 
 CREATE OR ALTER PROCEDURE dbo.SP_GetProductsById
@@ -26,7 +28,8 @@ BEGIN
         ReorderLevel,
         Discontinued
     FROM dbo.Products
-    WHERE ProductID = @ProductID;
+    WHERE ProductID = @ProductID
+      AND IsDeleted = 0;
 END
 GO
 
@@ -47,6 +50,7 @@ BEGIN
         ReorderLevel,
         Discontinued
     FROM dbo.Products
+    WHERE IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -98,7 +102,8 @@ BEGIN
         UnitsOnOrder = @UnitsOnOrder,
         ReorderLevel = @ReorderLevel,
         Discontinued = @Discontinued
-    WHERE ProductID = @ProductID;
+    WHERE ProductID = @ProductID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -110,8 +115,13 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DELETE FROM dbo.Products
-    WHERE ProductID = @ProductID;
+    -- Soft delete: the row stays in the table and is flagged (see db/migrations/001-add-soft-delete.sql).
+    UPDATE dbo.Products
+    SET
+        IsDeleted = 1,
+        DeletedAt = SYSUTCDATETIME()
+    WHERE ProductID = @ProductID
+      AND IsDeleted = 0;
 
     SELECT @@ROWCOUNT;
 END
@@ -136,6 +146,7 @@ BEGIN
         Discontinued
     FROM dbo.Products
     WHERE CategoryID = @CategoryId
+      AND IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -159,6 +170,7 @@ BEGIN
         Discontinued
     FROM dbo.Products
     WHERE SupplierID = @SupplierId
+      AND IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -181,6 +193,7 @@ BEGIN
         Discontinued
     FROM dbo.Products
     WHERE Discontinued = 1
+      AND IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -203,6 +216,7 @@ BEGIN
         Discontinued
     FROM dbo.Products
     WHERE Discontinued = 0
+      AND IsDeleted = 0
     ORDER BY ProductID;
 END
 GO
@@ -227,6 +241,7 @@ BEGIN
     WHERE UnitsInStock IS NOT NULL
       AND ReorderLevel IS NOT NULL
       AND UnitsInStock <= ReorderLevel
+      AND IsDeleted = 0
     ORDER BY UnitsInStock, ProductID;
 END
 GO
