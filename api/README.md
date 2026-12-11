@@ -5,7 +5,7 @@
 - The API targets .NET 10 and is divided into `NorthWind.API`, `NorthWind.Application`, `NorthWind.Domain`, and `NorthWind.Infrastructure`.
 - `IRepository<TEntity, TId>` and `Repository<TEntity, TId>` provide asynchronous generic CRUD through Dapper stored-procedure calls. Infrastructure creates SQL Server connections through `IDbConnectionFactory`; the repository passes cancellation tokens to Dapper.
 - The generic procedure convention is documented in `NorthWind.Infrastructure/Repository.cs`: `dbo.SP_Get{Table}ById`, `dbo.SP_GetAll{Table}`, `dbo.SP_Add{Table}`, `dbo.SP_Update{Table}`, and `dbo.SP_Delete{Table}`. The corresponding key parameter is `@{KeyName}`.
-- `db/README.md` documents the Northwind tables and relationships, but this repository currently has no SQL procedure scripts or established SQL-script directory/convention. No specialized repository methods or reporting-query layer exist.
+- `db/README.md` documents the Northwind tables and relationships, but this repository has no SQL procedure scripts or established SQL-script directory/convention. Specialized repository interfaces and Dapper implementations now exist for the filtered operations below; no reporting-query layer exists.
 - The entity classes use `Id` for single-column keys, while database primary-key columns use names such as `CustomerID` and `OrderID`. Stored procedures must return those keys under the entity property name (for example `CustomerID AS Id`) for Dapper's default mapping. The generic repository cannot represent composite keys.
 - No authentication system is configured. `Program.cs` currently calls `UseAuthorization`, but there is no role-context implementation or role policy in this project.
 
@@ -26,7 +26,7 @@ Scope rules required in the future application layer:
 
 - Sales Rep orders must be filtered by `Orders.EmployeeID` from the simulated context. The role alone must never expose all employees' orders.
 - Northwind has no direct customer-owner/assignment column or table. A provisional "own customer" view can only be derived from customers with orders assigned to the employee; customer history must likewise be limited to that employee's orders. If customers need one authoritative owner, the schema needs a real assignment source.
-- Employees have a nullable self-reference `ReportsTo`, and employees are assigned territories through `EmployeeTerritories`. A manager's team can be derived from the reporting tree; define whether team scope includes only direct reports or all descendants before implementing it. The schema has no separate sales-team entity.
+- Employees have a nullable self-reference `ReportsTo`, and employees are assigned territories through `EmployeeTerritories`. `GetSubordinatesAsync` is specified to return all direct and indirect reports, excluding the manager. The schema has no separate sales-team entity.
 - Territory assignment can be derived from `EmployeeTerritories`; it does not associate an employee with a customer or a geographic sales region independently of those assignments.
 
 ## Initial entity permissions
@@ -67,7 +67,7 @@ These are candidates derived from the documented schema and role requirements, n
 | Suppliers: `GetByCountry`, `GetByCity` | Geographic supplier browsing. | Prefer future reporting filters unless an operational caller is established. |
 | Suppliers: `GetSupplierProducts` | List a supplier's products. | Redundant with `Products.GetBySupplierId`; keep the query with Products if needed. |
 | Employees: `GetByCountry` | Employee geography exploration. | Not a role-critical operational query; reserve for reporting. |
-| Employees: `GetSubordinates` | Resolve manager team scope using `ReportsTo`. | Needed for Sales Manager scope. Define direct vs recursive descendants; likely a recursive reporting query and should return the employee rows needed by the application. |
+| Employees: `GetSubordinates` | Resolve manager team scope using `ReportsTo`. | Implemented as recursive descendants for Sales Manager scope; the expected procedure returns all direct and indirect reports, excluding the manager. |
 | Employees: `GetEmployeeOrders` | Retrieve employee orders. | Redundant with `Orders.GetByEmployeeId`; keep order queries in Orders. |
 | Employees: `GetByTerritoryId` | Find assigned employees. | Prefer `EmployeeTerritories.GetByTerritoryId`, which represents the actual many-to-many relationship. |
 | Shippers: `GetShipperOrders` | List orders handled by a shipper. | Redundant with `Orders.GetByShipperId`; keep order queries in Orders. |
@@ -76,10 +76,45 @@ These are candidates derived from the documented schema and role requirements, n
 | EmployeeTerritories: `GetByEmployeeId`, `GetByTerritoryId` | Resolve assigned territories/employees for Sales Rep, Sales Manager, Leadership, and Analyst. | Needed relationship retrieval. The bridge has composite key `(EmployeeID, TerritoryID)`; generic CRUD cannot handle it. |
 | Categories: `GetCategoryProducts` | List products under a category. | Redundant with `Products.GetByCategoryId`. |
 | Regions: additional methods | Region-level lookup. | No specialized method identified; generic retrieval is sufficient. |
-| CustomerCustomerDemo: filtered relationship lookup | Retrieve customer demographic links. | No current role workflow requires it; if later needed, account for composite key `(CustomerID, CustomerTypeID)`. |
+| CustomerCustomerDemo: composite-key CRUD | Manage customer demographic links. | Implemented for Admin's entity-management permission. It has no update operation because the row consists only of its composite key `(CustomerID, CustomerTypeID)`; replace a link by deleting and adding. |
 | CustomerDemographics: additional methods | Retrieve customer demographic types. | No specialized operation identified; generic retrieval is sufficient. |
 
-All specialized method candidates remain blocked from implementation until their stored-procedure contracts can be verified.
+## Implemented repository interfaces and proposed procedure contracts
+
+The specialized interfaces are additive; generic `IRepository<TEntity, TId>` remains unchanged and continues to provide single-key CRUD. Each specialized repository executes only stored procedures through Dapper, passes cancellation tokens, and returns entity rows. The procedure names and parameters below are proposed contracts based on the `SP_`/table naming pattern; the procedures have not been verified or created.
+
+| Interface and operation | Proposed procedure | Parameters / expected behavior |
+|---|---|---|
+| `IOrderRepository.GetByCustomerIdAsync` | `dbo.SP_GetOrdersByCustomerId` | `@CustomerId` |
+| `IOrderRepository.GetByEmployeeIdAsync` | `dbo.SP_GetOrdersByEmployeeId` | `@EmployeeId` |
+| `IOrderRepository.GetByDateRangeAsync` | `dbo.SP_GetOrdersByDateRange` | `@StartDateInclusive`, `@EndDateExclusive`; filter `OrderDate >= start AND OrderDate < end`. The repository rejects an empty or reversed interval. |
+| `IOrderRepository.GetByShipCountryAsync` | `dbo.SP_GetOrdersByShipCountry` | `@ShipCountry` |
+| `IOrderRepository.GetByShipperIdAsync` | `dbo.SP_GetOrdersByShipperId` | `@ShipperId` |
+| `IProductRepository.GetByCategoryIdAsync` | `dbo.SP_GetProductsByCategoryId` | `@CategoryId` |
+| `IProductRepository.GetBySupplierIdAsync` | `dbo.SP_GetProductsBySupplierId` | `@SupplierId` |
+| `IProductRepository.GetDiscontinuedAsync` | `dbo.SP_GetProductsDiscontinued` | No parameters; discontinued products only. |
+| `IProductRepository.GetActiveAsync` | `dbo.SP_GetProductsActive` | No parameters; `Discontinued = 0`. |
+| `IProductRepository.GetLowStockAsync` | `dbo.SP_GetProductsLowStock` | No parameters; active products with non-null `UnitsInStock` and `ReorderLevel`, where `UnitsInStock <= ReorderLevel`. |
+| `IEmployeeRepository.GetSubordinatesAsync` | `dbo.SP_GetEmployeesByManagerId` | `@ManagerId`; all recursive reports, excluding the manager. |
+| `IOrderDetailRepository.GetByKeyAsync` | `dbo.SP_GetOrderDetailsById` | `@OrderId`, `@ProductId` |
+| `IOrderDetailRepository.GetAllAsync` | `dbo.SP_GetAllOrderDetails` | No parameters. |
+| `IOrderDetailRepository.GetByOrderIdAsync` | `dbo.SP_GetOrderDetailsByOrderId` | `@OrderId` |
+| `IOrderDetailRepository.GetByProductIdAsync` | `dbo.SP_GetOrderDetailsByProductId` | `@ProductId` |
+| `IOrderDetailRepository.AddAsync` | `dbo.SP_AddOrderDetails` | `@OrderId`, `@ProductId`, `@UnitPrice`, `@Quantity`, `@Discount`; executes without expecting an identity scalar. |
+| `IOrderDetailRepository.UpdateAsync` | `dbo.SP_UpdateOrderDetails` | Same parameters as add; expected scalar affected-row count. |
+| `IOrderDetailRepository.DeleteAsync` | `dbo.SP_DeleteOrderDetails` | `@OrderId`, `@ProductId`; expected scalar affected-row count. |
+| `IEmployeeTerritoryRepository.GetByKeyAsync` | `dbo.SP_GetEmployeeTerritoriesById` | `@EmployeeId`, `@TerritoryId` |
+| `IEmployeeTerritoryRepository.GetAllAsync` | `dbo.SP_GetAllEmployeeTerritories` | No parameters. |
+| `IEmployeeTerritoryRepository.GetByEmployeeIdAsync` | `dbo.SP_GetEmployeeTerritoriesByEmployeeId` | `@EmployeeId` |
+| `IEmployeeTerritoryRepository.GetByTerritoryIdAsync` | `dbo.SP_GetEmployeeTerritoriesByTerritoryId` | `@TerritoryId` |
+| `IEmployeeTerritoryRepository.AddAsync` | `dbo.SP_AddEmployeeTerritories` | `@EmployeeId`, `@TerritoryId`; creates an assignment. |
+| `IEmployeeTerritoryRepository.DeleteAsync` | `dbo.SP_DeleteEmployeeTerritories` | `@EmployeeId`, `@TerritoryId`; expected scalar affected-row count. |
+| `ICustomerCustomerDemoRepository.GetByKeyAsync` | `dbo.SP_GetCustomerCustomerDemosById` | `@CustomerId`, `@CustomerTypeId` |
+| `ICustomerCustomerDemoRepository.GetAllAsync` | `dbo.SP_GetAllCustomerCustomerDemos` | No parameters. |
+| `ICustomerCustomerDemoRepository.AddAsync` | `dbo.SP_AddCustomerCustomerDemos` | `@CustomerId`, `@CustomerTypeId`; creates a link. |
+| `ICustomerCustomerDemoRepository.DeleteAsync` | `dbo.SP_DeleteCustomerCustomerDemos` | `@CustomerId`, `@CustomerTypeId`; expected scalar affected-row count. |
+
+For generic entity results, procedures must alias primary keys to the entity's `Id` property (for example `OrderID AS Id`). Result columns for composite entities must map to their entity properties. Update/delete procedures must return a scalar affected-row count, consistent with the generic repository contract. Composite-key link rows intentionally have add/delete rather than update operations.
 
 ## Reporting boundary and database limitations
 
@@ -96,6 +131,6 @@ The documented schema provides:
 
 ## Implementation gate
 
-The working tree contains no stored-procedure SQL files, procedure definitions, or established SQL-script directory. Consequently, this audit could not establish whether any specialized procedure already exists, inspect its SQL/parameters/result columns, or add scripts following a project convention. No specialized repository methods or procedures were added: inventing their names or contracts would violate the stored-procedure requirements above. Generic CRUD was left unchanged.
+The working tree contains no stored-procedure SQL files, procedure definitions, or established SQL-script directory. The repository interfaces, Dapper implementations, and DI registrations are scaffolding against the proposed contracts above; calls will fail until matching procedures are supplied. No SQL scripts were added, and no existing procedure could be confirmed or inspected. Generic CRUD was left unchanged.
 
-Before implementing the specialized repositories, add or locate the authoritative database scripts and verify each procedure name, parameter list, key aliases, and returned columns against the deployed schema. Then implement only the approved filtered entity retrieval methods; keep aggregate reports in a separate reporting/query layer. No services, controllers, endpoints, authentication, or role middleware are implemented here.
+Before runtime use, add or locate the authoritative database scripts and verify each procedure name, parameter list, key aliases, and returned columns against the deployed schema. Keep aggregate reports in a separate reporting/query layer. No services, controllers, endpoints, authentication, or role middleware are implemented here.
