@@ -147,7 +147,7 @@ public sealed class AnalyticsService : IAnalyticsService
             throw new ForbiddenException("The current role cannot view inventory analytics.");
         var products = await _products.GetAllAsync(cancellationToken);
         return products
-            .Where(x => x.UnitsInStock.HasValue && x.ReorderLevel.HasValue &&
+            .Where(x => !x.Discontinued && x.UnitsInStock.HasValue && x.ReorderLevel.HasValue &&
                         x.UnitsInStock.Value <= x.ReorderLevel.Value)
             .Select(x => new LowStockDto(x.Id, x.ProductName, x.UnitsInStock!.Value, x.ReorderLevel!.Value))
             .OrderBy(x => x.UnitsInStock).ToList();
