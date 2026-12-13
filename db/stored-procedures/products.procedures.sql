@@ -5,7 +5,7 @@
 -- The By... procedures are called by ProductRepository (api/NorthWind.Infrastructure/Repositories/ProductRepository.cs).
 -- "Active"/"Discontinued" are the business flag Products.Discontinued, separate from soft delete.
 -- SP_GetProductsLowStock uses the same rule as AnalyticsService.GetLowStockAsync:
--- UnitsInStock <= ReorderLevel, both present. Discontinued products are included.
+-- UnitsInStock <= ReorderLevel, both present, and the product is not discontinued.
 -- Soft delete: Delete procedures flag the row (IsDeleted/DeletedAt) and every read skips flagged rows.
 -- Run db/migrations/001-add-soft-delete.sql first. Safe to re-run (CREATE OR ALTER). Run against NorthWindDb.
 -- =============================================================================
@@ -241,6 +241,7 @@ BEGIN
     WHERE UnitsInStock IS NOT NULL
       AND ReorderLevel IS NOT NULL
       AND UnitsInStock <= ReorderLevel
+      AND Discontinued = 0
       AND IsDeleted = 0
     ORDER BY UnitsInStock, ProductID;
 END
