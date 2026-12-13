@@ -45,6 +45,8 @@ public class WeeklySalesDataLoader
                 ON o.OrderID = od.OrderID
 
             WHERE o.OrderDate IS NOT NULL
+            AND o.IsDeleted = 0
+            AND od.IsDeleted = 0
 
             GROUP BY
                 DATEADD(
