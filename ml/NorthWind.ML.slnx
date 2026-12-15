@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="NorthWind.ML.Training/NorthWind.ML.Training.csproj" />
+  <Project Path="NorthWind.ML.Training.Tests/NorthWind.ML.Training.Tests.csproj" />
 </Solution>
