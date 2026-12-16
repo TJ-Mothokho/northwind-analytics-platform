@@ -1,5 +1,6 @@
 # Existing entry: local configuration with connection string
 api/NorthWind.API/appsettings.json
+.env
 
 # .NET build output
 [Bb]in/
