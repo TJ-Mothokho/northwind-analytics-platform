@@ -1,5 +1,35 @@
 # Database
 
+## Initialize the database
+
+Create a repository-root `.env` file with the SQL Server ODBC connection string:
+
+```dotenv
+NORTHWIND_CONNECTION_STRING="Driver={ODBC Driver 18 for SQL Server};Server=tcp:<server>.database.windows.net,1433;Database=NorthWindDb;Uid=<username>;Pwd=<password>;Encrypt=yes;TrustServerCertificate=no;Connection Timeout=30;"
+```
+
+Install the Python dependencies if they are not already available:
+
+```powershell
+python -m pip install pyodbc python-dotenv
+```
+
+The SQL Server ODBC driver named in the connection string must also be installed.
+
+Run the setup script from the repository root:
+
+```powershell
+python db/scripts/setup_database.py
+```
+
+The script connects to `master` to create the configured database if needed. If
+the database has no Northwind `dbo.Customers` table, it installs the schema and
+sample data from `db/database/instnwnd (Azure SQL Database).sql`. It then runs
+all migration scripts, followed by all `*.procedures.sql` scripts. The base
+installation is skipped when the Northwind schema already exists, so rerunning
+setup does not drop and recreate its tables or sample data. The migration and
+procedure scripts are designed to be rerun.
+
 ## Northwind Entity-Relationship Diagram
 
 ```mermaid
